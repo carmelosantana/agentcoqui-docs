@@ -12,7 +12,7 @@ import { convertHeadingAnchorTags, pointAnchorsAtLandingPage, publishedSourcePat
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const projectRoot = path.resolve(__dirname, '..')
-const coquiRepo = path.resolve(process.env.COQUI_REPO_ROOT || path.join(projectRoot, '..', '..', 'Core', 'coqui'))
+const coquiRepo = path.resolve(process.env.COQUI_REPO_ROOT || path.join(projectRoot, '..', 'coqui'))
 const fakeRoot = path.join(os.tmpdir(), 'coqui-fake-root')
 const readmeSource = path.join(fakeRoot, 'README.md')
 

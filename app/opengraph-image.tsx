@@ -1,16 +1,15 @@
+import { readFile } from 'node:fs/promises'
 import { ImageResponse } from 'next/og'
 
-export const runtime = 'edge'
+// Drawn once, at build time.
+export const dynamic = 'force-static'
 export const alt = 'Coqui Docs'
 export const size = { width: 1200, height: 630 }
 export const contentType = 'image/png'
 
 export default async function OGImage() {
-  const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || 'https://docs.agentcoqui.com'
-  const logoData = await fetch(new URL('/coqui-bot-512.png', baseUrl)).then(
-    response => response.arrayBuffer()
-  )
-  const logoSrc = `data:image/png;base64,${Buffer.from(logoData).toString('base64')}`
+  const logo = await readFile('public/coqui-bot-512.png', 'base64')
+  const logoSrc = `data:image/png;base64,${logo}`
 
   return new ImageResponse(
     (

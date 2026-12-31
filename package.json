@@ -12,13 +12,13 @@
     "prebuild": "node scripts/sync-docs.mjs",
     "dev": "node scripts/dev-docs.mjs",
     "build": "next build",
-    "postbuild": "pagefind --site .next/server/app --output-path public/_pagefind",
+    "postbuild": "pagefind --site out --output-path out/_pagefind",
     "start": "next start",
     "lint": "next lint"
   },
   "author": "Carmelo Santana",
   "license": "MIT",
-  "packageManager": "pnpm@10.30.3",
+  "packageManager": "pnpm@10.30.3+sha512.c961d1e0a2d8e354ecaa5166b822516668b7f44cb5bd95122d590dd81922f606f5473b6d23ec4a5be05e7fcd18e8488d47d978bbe981872f1145d06e9a740017",
   "dependencies": {
     "@theguild/remark-mermaid": "^0.3.0",
     "next": "^16.2.1",
