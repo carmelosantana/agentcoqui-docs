@@ -1,7 +1,12 @@
 import nextra from 'nextra'
+import { dark, light } from './syntax-themes.mjs'
 
 const withNextra = nextra({
   // Content lives under content/ directory
+  defaultShowCopyCode: true,
+  mdxOptions: {
+    rehypePrettyCodeOptions: { theme: { light, dark } },
+  },
 })
 
 /** @type {import('next').NextConfig} */
