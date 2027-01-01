@@ -1,26 +1,11 @@
 import { Footer, LastUpdated, Layout, Navbar } from 'nextra-theme-docs'
 import { Head } from 'nextra/components'
 import { getPageMap } from 'nextra/page-map'
-import { Geist, Geist_Mono } from 'next/font/google'
 import type { Metadata, Viewport } from 'next'
 import { DocsSearch } from '@/components/docs-search'
 import { UmamiAnalytics } from '@/components/umami-analytics'
 import 'nextra-theme-docs/style.css'
 import './globals.css'
-
-const geistSans = Geist({
-  variable: '--font-geist-sans',
-  subsets: ['latin'],
-  display: 'swap',
-  preload: false,
-})
-
-const geistMono = Geist_Mono({
-  variable: '--font-geist-mono',
-  subsets: ['latin'],
-  display: 'swap',
-  preload: false,
-})
 
 export const metadata: Metadata = {
   title: {
@@ -72,99 +57,35 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: '(prefers-color-scheme: light)', color: '#ffffff' },
-    { media: '(prefers-color-scheme: dark)', color: '#131816' },
+    { media: '(prefers-color-scheme: light)', color: '#f9f9f3' },
+    { media: '(prefers-color-scheme: dark)', color: '#15171f' },
   ],
 }
 
-const logo = (
-  <span className="coqui-navbar-logo">
-    <img
-      src="/coqui-bot-512.webp"
-      alt="Coqui"
-      width={32}
-      height={32}
-      className="coqui-navbar-logo__mark"
-    />
-    <span className="coqui-navbar-logo__text">Coqui Docs</span>
-    <span className="coqui-navbar-logo__meta">PHP 8.4+ / MIT License</span>
-  </span>
-)
-
 const navbar = (
   <Navbar
-    logo={logo}
-    projectLink="https://github.com/carmelosantana/coqui"
-    chatLink="https://discord.gg/TaCpZVqbbT"
-  />
+    logo={
+      <span className="coqui-brand">
+        Coqui<span className="coqui-brand__docs">docs</span>
+      </span>
+    }
+  >
+    <a href="https://agentcoqui.com" className="coqui-nav-link">Website</a>
+    <a href="https://github.com/carmelosantana/coqui" className="coqui-nav-link">GitHub</a>
+    <a href="https://discord.gg/TaCpZVqbbT" className="coqui-nav-link">Discord</a>
+  </Navbar>
 )
 
 const footer = (
   <Footer>
     <div className="coqui-footer">
-      <div className="coqui-footer__top">
-        <a
-          href="https://agentcoqui.com"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="coqui-footer__brand"
-        >
-          <img
-            src="/coqui-bot-512.webp"
-            alt="Coqui"
-            width={36}
-            height={36}
-            className="coqui-footer__mark"
-          />
-          <span className="coqui-footer__title-group">
-            <span className="coqui-footer__title">Coqui Docs</span>
-            <span className="coqui-footer__tag">Personal operating system docs</span>
-          </span>
-        </a>
-
-        <nav className="coqui-footer__links" aria-label="Footer">
-          <a href="/getting-started" className="coqui-shell-link">
-            Getting started
-          </a>
-          <a href="/features" className="coqui-shell-link">
-            Features
-          </a>
-          <a
-            href="https://agentcoqui.com"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="coqui-shell-link"
-          >
-            Website
-          </a>
-          <a
-            href="https://github.com/carmelosantana/coqui"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="coqui-shell-link"
-          >
-            GitHub
-          </a>
-          <a
-            href="https://discord.gg/TaCpZVqbbT"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="coqui-shell-link"
-          >
-            Discord
-          </a>
-        </nav>
-      </div>
-
-      <p className="coqui-footer__summary">
-        Install, extend, and operate Coqui through a readable PHP runtime with
-        persistent memory, background tasks, and toolkits.
-      </p>
-
-      <div className="coqui-footer__bottom">
-        <span>MIT {new Date().getFullYear()} © Coqui Bot</span>
-        <span>Built on php-agents.</span>
-      </div>
+      <a href="https://agentcoqui.com" className="coqui-brand">Coqui</a>
+      <p>MIT License © Carmelo Santana</p>
+      <nav aria-label="Website, GitHub and Discord">
+        <a href="https://agentcoqui.com" className="coqui-nav-link">Website</a>
+        <a href="https://github.com/carmelosantana/coqui" className="coqui-nav-link">GitHub</a>
+        <a href="https://discord.gg/TaCpZVqbbT" className="coqui-nav-link">Discord</a>
+      </nav>
     </div>
   </Footer>
 )
@@ -185,11 +106,16 @@ export default async function RootLayout({
       dir="ltr"
       suppressHydrationWarning
     >
-      <Head>
-      </Head>
-      <body
-        className={`${geistSans.variable} ${geistMono.variable} antialiased`}
-      >
+      {/* --accent and --paper from globals.css, for the parts Nextra colors itself. */}
+      <Head
+        color={{
+          hue: { light: 231, dark: 229 },
+          saturation: { light: 70, dark: 100 },
+          lightness: { light: 48, dark: 81 },
+        }}
+        backgroundColor={{ light: '#f9f9f3', dark: '#15171f' }}
+      />
+      <body>
         <UmamiAnalytics />
         <Layout
           navbar={navbar}
@@ -203,7 +129,7 @@ export default async function RootLayout({
           darkMode={true}
           lastUpdated={<LastUpdated locale="en-US">Last updated</LastUpdated>}
           feedback={{
-            content: 'Question? Give us feedback →',
+            content: 'Give feedback',
             labels: 'documentation',
             link: 'https://github.com/carmelosantana/coqui/issues/new',
           }}
@@ -213,23 +139,6 @@ export default async function RootLayout({
             title: 'On This Page',
             backToTop: 'Back to top',
             float: true,
-            extraContent: (
-              <div className="coqui-toc-note">
-                <div className="coqui-toc-note__title">Need help shipping?</div>
-                <p className="coqui-toc-note__body">
-                  Join the Coqui Discord community for install help, toolkit
-                  questions, and release updates.
-                </p>
-                <a
-                  href="https://discord.gg/TaCpZVqbbT"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="coqui-shell-link coqui-toc-note__link"
-                >
-                  Join Discord
-                </a>
-              </div>
-            ),
           }}
         >
           {children}

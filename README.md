@@ -31,6 +31,10 @@ The generator deletes anything in `content/` it did not produce, so a page whose
 
 `pnpm dev` syncs once from `origin/main`, then watches the core working tree so you can preview doc edits live.
 
+## Look
+
+The site wears the look of [agentcoqui.com](https://agentcoqui.com). `app/globals.css` repeats the colors, fonts and brand mark of the homepage's `public/style.css`, so change them there first and copy them here. `syntax-themes.mjs` colors the code samples from the same palette: commands get the homepage's dark terminal, files its pale box.
+
 ## Deploying
 
 A push to `main` builds the `Dockerfile` on our Dokploy server: Next.js writes plain files, nginx serves them. The build uses the committed `content/` and does not read core. Publishing a core docs change therefore means: regenerate, commit `content/`, push.
