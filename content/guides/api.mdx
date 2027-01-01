@@ -72,15 +72,15 @@ make docker-api PORT=3000    # API only
 |--------|-------|---------|-------------|
 | `--port` | | `3300` | Port to listen on |
 | `--host` | | `127.0.0.1` | Host to bind to. Use `0.0.0.0` for network access. Also configurable via `COQUI_API_HOST` env var |
-| `--config` | `-c` | `./openclaw.json` | Path to openclaw.json config |
-| `--workdir` | `-w` | Current directory | Working directory (project root) |
+| `--config` | `-c` | Workspace `openclaw.json` | Path to openclaw.json config |
+| `--workdir` | | Current directory | Working directory (project root) |
 | `--workspace` | | Config/default | Workspace directory (overrides config resolution). Also configurable via `COQUI_WORKSPACE` env var |
-| `--unsafe` | | `false` | Disable script sanitization (dangerous) |
+| `--unsafe` | | `false` | Disable script sanitization (dangerous). Also configurable via `COQUI_UNSAFE=true` |
 | `--cors-origin` | | none without a key, `*` with one | Allowed CORS origins (comma-separated) |
 
 ## Authentication
 
-When an API key is configured, all requests (except `GET /api/v1/health` and `OPTIONS`) must include the key in the `Authorization` header.
+When an API key is configured, all requests (except `GET /api/v1/health` and `OPTIONS`) must include the key in the `Authorization` header. An installed toolkit can add its own public routes, such as a webhook receiver, which also work without the key (see [TOOLKIT-EXTENSIBILITY.md](/development/toolkit-extensibility#api-features)).
 
 ```
 Authorization: Bearer <your-api-key>
@@ -172,7 +172,7 @@ http://192.168.1.100:3300
 ## Content Type
 
 Most request bodies must be JSON with `Content-Type: application/json`.
-The content upload endpoint takes `Content-Type: multipart/form-data`. Its handler also understands a raw binary body, but the content-type check rejects non-JSON types with `415` first (see [Content-Type Enforcement](#content-type-enforcement)), so use multipart.
+The content upload endpoint takes `Content-Type: multipart/form-data` or a raw binary body typed by its own `Content-Type`; it is the one route exempt from [Content-Type Enforcement](#content-type-enforcement).
 All responses return `Content-Type: application/json` unless noted otherwise (SSE streams use `text/event-stream`, file downloads use the file's MIME type).
 
 ## Error Format
@@ -320,7 +320,7 @@ Liveness check. Does **not** require authentication.
 
 A session is a persistent conversation context. Messages and turns are scoped to a session.
 
-Persona-scoped sessions enforce a single active interactive conversation per persona. `POST /api/v1/sessions/resolve` keeps the newest active personaScoped session and archives/closes older duplicates automatically. `POST /api/v1/sessions` remains the fresh-conversation endpoint, but when a personaScoped session is already active it returns `409 conflict` until the client explicitly confirms closure of that active personaScoped session.
+Persona-scoped sessions enforce a single active interactive conversation per persona. `POST /api/v1/sessions/resolve` keeps the newest active persona-scoped session and archives/closes older duplicates automatically. `POST /api/v1/sessions` remains the fresh-conversation endpoint, but when a persona-scoped session is already active it returns `409 conflict` until the client explicitly confirms closure of that active persona-scoped session.
 
 Group sessions are orchestrator-managed interactive sessions identified by a normalized member composition. Create or resolve them by setting `group_enabled=true` and passing a `members` array. `POST /api/v1/sessions/resolve` reuses the active group session for the same member composition, while `POST /api/v1/sessions` forces a fresh one and returns `409 group_session_active` unless the client explicitly confirms closure of the conflicting active composition.
 
@@ -340,13 +340,13 @@ Session endpoints return the stored session row. Its fields are:
 | Field | Type | Description |
 |-------|------|-------------|
 | `id` | string | Session ID |
-| `persona_id` | string or `null` | Owning persona; `null` for unpersonaScoped and group sessions |
+| `persona_id` | string or `null` | Owning persona; `null` for sessions without a persona and for group sessions |
 | `model_role` | string | Role the session runs as |
 | `model` | string or `null` | Model override; `null` means inherit from the role |
 | `title` | string or `null` | Session title |
 | `active_project_id` | string or `null` | Active project, if any |
 | `kind` | string | `chat` or `loop_workscope` |
-| `pinned` | bool | Pinned flag (`0`/`1` on create, resolve, member, `PATCH`, and summary responses) |
+| `pinned` | bool | Pinned flag |
 | `workspace` | string or `null` | Rooted workspace path, if set |
 | `version` | int | Optimistic-concurrency version; each applied `PATCH` adds one |
 | `status` | string | `active`, `closed`, or `archived` |
@@ -358,7 +358,7 @@ Session endpoints return the stored session row. Its fields are:
 | `group_enabled` | int | `1` for group sessions |
 | `group_composition_key`, `group_max_rounds` | string/int or `null` | Group settings |
 | `group_member_count` | int | Number of group members |
-| `group_members` | object[] | Group roster as `{persona_id, order, joined_at}`. Empty in list rows |
+| `group_members` | object[] | Group roster as `{persona_id, order, joined_at}` |
 | `members` | string[] | Owner persona plus group members. Only on `GET /api/v1/sessions` and `GET /api/v1/sessions/{id}` |
 | `token_count` | int | Cumulative tokens |
 | `created_at`, `updated_at` | string | Timestamps |
@@ -377,7 +377,7 @@ This endpoint is user-facing and only returns surfaced sessions (`visibility = v
 | `cursor` | string | unset | `next_cursor` from the previous page |
 | `status` | string | `"active"` | Filter by lifecycle state: `active`, `closed`, `archived`, or `all` |
 | `include_closed` | bool | `false` | Legacy alias for `status=all` when `status` is omitted |
-| `persona_id` | string | unset | Filter by persona scope. Use a persona name like `caelum`, or `none` for unpersonaScoped sessions only |
+| `persona_id` | string | unset | Filter by persona scope. Use a persona name like `caelum`, or `none` for sessions without a persona |
 
 The server pages over the 200 most recently updated sessions that match.
 
@@ -429,11 +429,11 @@ The server pages over the 200 most recently updated sessions that match.
 }
 ```
 
-`persona_id` echoes the filter (`"none"` for the unpersonaScoped filter, `null` when unfiltered). `counts` covers all surfaced sessions, not just this page. An unknown persona or status returns `400 validation_error`.
+`persona_id` echoes the filter (`"none"` for the no-persona filter, `null` when unfiltered). `counts` covers all surfaced sessions, not just this page. An unknown persona or status returns `400 validation_error`.
 
 Use `GET /api/v1/sessions?status=archived` to browse historical conversations without making them active again. Once you have a session ID, the normal read endpoints such as `GET /api/v1/sessions/{id}`, `GET /api/v1/sessions/{id}/messages`, and `GET /api/v1/sessions/{id}/turns` continue to work for archived history.
 
-Use `GET /api/v1/sessions?persona_id=caelum&status=all` to browse a single persona scope, or `GET /api/v1/sessions?persona_id=none&status=all` to browse only unpersonaScoped sessions.
+Use `GET /api/v1/sessions?persona_id=caelum&status=all` to browse a single persona scope, or `GET /api/v1/sessions?persona_id=none&status=all` to browse only sessions without a persona.
 
 #### `POST /api/v1/sessions`
 
@@ -466,7 +466,7 @@ Group-session requests use the same endpoint with a group scope instead of `pers
 |-------|------|----------|---------|-------------|
 | `model_role` | string | No | `"orchestrator"` | Role to resolve the model from config. Must be a known role the persona allows. |
 | `persona_id` | string | No | `null` | Personality persona name. Must match a `personas/{name}/soul.md` in the workspace. |
-| `group_enabled` | bool | No | `false` | When `true`, create a group session instead of a single-persona or unpersonaScoped session. Group sessions must use the `orchestrator` role and cannot take `persona_id`. |
+| `group_enabled` | bool | No | `false` | When `true`, create a group session instead of a single-persona session or one without a persona. Group sessions must use the `orchestrator` role and cannot take `persona_id`. |
 | `members` | array&lt;string&gt; | When `group_enabled=true` | — | Group member persona names. At least two, unique, known personas. Rejected when `group_enabled` is not `true`. |
 | `group_max_rounds` | int | No | `3` | Max same-turn coordination rounds for a group session. Minimum `1`. |
 | `confirm_close_active_persona_session` | bool | No | `false` | Required when `persona_id` already has an active interactive session and the client explicitly wants to close/archive it before starting a fresh one |
@@ -490,7 +490,7 @@ Create and resolve responses are the [session object](#session-object) plus:
   "persona_id": "caelum",
   "active_project_id": null,
   "kind": "chat",
-  "pinned": 0,
+  "pinned": false,
   "workspace": null,
   "version": 1,
   "status": "active",
@@ -504,7 +504,7 @@ Create and resolve responses are the [session object](#session-object) plus:
 
 The example is trimmed; the full field set is in [Session object](#session-object). A group session carries `group_enabled: 1`, its `group_composition_key`, `group_max_rounds`, and `group_members` entries such as `{"persona_id": "caelum", "order": 0, "joined_at": "..."}`.
 
-**Response `409`** — active personaScoped session must be confirmed first:
+**Response `409`** — active persona-scoped session must be confirmed first:
 
 ```json
 {
@@ -550,7 +550,7 @@ Resolve the latest interactive session for a scope, or create one if none exists
 
 This mirrors REPL startup behavior:
 
-- Omit `persona_id` to target the unpersonaScoped interactive session pool.
+- Omit `persona_id` to target the no-persona interactive session pool.
 - Pass `persona_id` to target a persona-specific interactive session pool.
 - Hidden worker sessions are excluded from ordinary reuse.
 - If multiple active interactive sessions exist for the same persona, Coqui keeps the newest one and archives/closes the older duplicates before responding.
@@ -577,7 +577,7 @@ Group-session resolve requests use the same endpoint:
 | Field | Type | Required | Default | Description |
 |-------|------|----------|---------|-------------|
 | `model_role` | string | No | `"orchestrator"` | Role used only when a new session must be created. A reused session keeps its role unless the persona no longer allows it, in which case it falls back to `orchestrator`. |
-| `persona_id` | string | No | `null` | Personality persona scope. Omit to resolve the unpersonaScoped session pool. |
+| `persona_id` | string | No | `null` | Personality persona scope. Omit to resolve the no-persona session pool. |
 | `group_enabled` | bool | No | `false` | When `true`, resolve the group-session pool for the supplied member composition. |
 | `members` | array&lt;string&gt; | When `group_enabled=true` | — | Group member persona names. Order is normalized, so the same set resolves the same active session. |
 | `group_max_rounds` | int | No | `3` | Used only when a new group session must be created. Existing sessions keep their stored round cap. |
@@ -733,7 +733,7 @@ Returns the updated stored [session object](#session-object) (without `members`)
   "model_role": "orchestrator",
   "model": "anthropic/claude-sonnet-4",
   "title": "My refactoring session",
-  "pinned": 1,
+  "pinned": true,
   "version": 4,
   "status": "active",
   "updated_at": "2026-02-16T15:45:12+00:00"
@@ -964,7 +964,7 @@ Send a prompt to the agent. This is the **core endpoint** for interacting with C
 
 By default, the response is a **Server-Sent Event (SSE) stream** that delivers text tokens, tool calls, tool results, and questions as the agent works, then the final turn record. Append `?stream=false` for a blocking JSON response with the full turn result.
 
-To stop a turn, close the connection (this also applies to `?stream=false`). The server sends `SIGTERM` to the turn's `turn:run` process, which stops between streamed chunks. The turn process is marked `failed` with error `Cancelled via SIGTERM`, a `cancelled` turn event is stored, and the stored `complete` result carries `error: "Cancelled"`. The `turns` row itself is still finalized with status `completed`, so check the stored events to tell a stopped turn apart.
+To stop a turn, close the connection (this also applies to `?stream=false`). The server sends `SIGTERM` to the turn's `turn:run` process, which stops between streamed chunks. The turn process is marked `failed` with error `Cancelled via SIGTERM`, a `cancelled` turn event is stored, and the stored `complete` result carries `error: "Cancelled"`. The `turns` row is finalized with status `cancelled`.
 
 **Request Body**
 
@@ -982,7 +982,7 @@ To stop a turn, close the connection (this also applies to `?stream=false`). The
 
 When `attachments` are provided, each `content_ref` is resolved from the content-addressed store and attached to the message. Image blobs (JPEG, PNG, GIF, WebP) are sent to the LLM as vision content. Text and document blobs are read and injected as context blocks in the prompt. An unknown `content_ref` is rejected with `404 content_not_found`; an entry without a string `content_ref` is rejected with `400 validation_error`.
 
-Closed sessions reject new prompts with `409 session_closed`. The same read-only guard also applies to message deletion and the other session-scoped mutation endpoints. This gives clients a clean handoff state after a personaScoped conversation has been archived and closed.
+Closed sessions reject new prompts with `409 session_closed`. The same read-only guard also applies to message deletion and the other session-scoped mutation endpoints. This gives clients a clean handoff state after a persona-scoped conversation has been archived and closed.
 
 **Query Parameters**
 
@@ -1057,7 +1057,7 @@ The `done` frame carries the turn record:
 | `iterations` | int | Model loop iterations |
 | `duration_ms` | int | End-to-end execution time |
 | `tools_used` | string[] or `null` | Unique tool names; `null` when none |
-| `status` | string | `running`, `completed`, `failed`, or `cancelled`. A finished turn currently reads `completed` even when it ended in an error or a Stop; check `response_text` or the stored events |
+| `status` | string | `running`, `completed`, `failed` (a provider failure, a thrown run, or a crashed `turn:run` process), or `cancelled` (a Stop) |
 | `created_at`, `completed_at` | string | UTC timestamps; `completed_at` may be `null` |
 | `model` | string | Omitted when unknown |
 
@@ -1183,6 +1183,8 @@ API response: Invalid API key
 
 The provider message is redacted and length-bounded. For a 5xx the body is not read, so only the status line appears. A `429`, a 5xx, or a network failure first fails over to the configured fallback models; the error reaches the client only when no fallback succeeds.
 
+A provider can also report an error inside a stream that already returned `200`. That turn error reads `Provider error: ‹type›: ‹message›`, for example `Provider error: overloaded_error: Overloaded`. If no output has streamed yet, it fails over too, unless the type blames the request (`invalid_request_error`, `authentication_error`, `permission_error`, `invalid_api_key`, `not_found_error`). Once output has streamed, it ends the turn without failing over.
+
 Clients see it in the blocking body's `error`, in the stored `complete` and `error` turn events, and in the turn record's `response_text` (including the SSE `done` frame).
 
 **Group session turn routing**
@@ -1231,7 +1233,7 @@ Delete a specific message from a session.
 | Status | Code | Condition |
 |--------|------|-----------|
 | `404` | `session_not_found` | Session does not exist |
-| `404` | `not_found` | Message not found |
+| `404` | `not_found` | Message not found in this session |
 | `409` | `session_closed` | Session is closed |
 
 ### Files
@@ -1252,7 +1254,7 @@ Files are content-addressed blobs. An upload persists the bytes once (deduplicat
 
 #### `POST /api/v1/sessions/{id}/files`
 
-Upload a single content blob to a session as `multipart/form-data` (the first uploaded file is stored). The handler also reads a raw binary body typed by its own `Content-Type`, but `ContentTypeMiddleware` currently returns `415` for any non-JSON, non-multipart type before the handler runs, so raw uploads fail today.
+Upload a single content blob to a session, either as `multipart/form-data` (the first uploaded file is stored) or as a raw binary body (the bytes are the body, the MIME type is the request `Content-Type`).
 
 The blob is stored content-addressed: the response is a CAP `content.json` object keyed by the SHA-256 of the bytes. Re-uploading identical bytes returns the existing object (the same `content_ref`).
 
@@ -1266,6 +1268,15 @@ Multipart:
 curl -X POST http://127.0.0.1:3300/api/v1/sessions/{id}/files \
   -H "Authorization: Bearer YOUR_API_KEY" \
   -F "files[]=@screenshot.png"
+```
+
+Raw binary:
+
+```bash
+curl -X POST http://127.0.0.1:3300/api/v1/sessions/{id}/files \
+  -H "Authorization: Bearer YOUR_API_KEY" \
+  -H "Content-Type: image/png" \
+  --data-binary @screenshot.png
 ```
 
 **Response `201`**
@@ -1478,7 +1489,7 @@ A turn from another session returns `404 turn_not_found`.
 
 Get the stored event log for a turn without the nested message payload. This is useful when the client wants to reconstruct progress UI from historical runs.
 
-These are Coqui's internal event names, not the live SSE frames. The live stream maps `text_delta` to `token` and `complete` to `done`, passes `tool_call`, `tool_result`, and `question` through in its own shape, and drops the rest (see **SSE Event Types** under `POST /api/v1/sessions/{id}/messages`). Up to 500 events are returned, oldest first. `id` is the same event number the live stream encodes as its cursor.
+These are Coqui's internal event names, not the live SSE frames. The live stream maps `text_delta` to `token` and `complete` to `done`, passes `tool_call`, `tool_result`, and `question` through in its own shape, and drops the rest (see **SSE Event Types** under `POST /api/v1/sessions/{id}/messages`). Every event of the turn is returned, oldest first. `id` is the same event number the live stream encodes as its cursor.
 
 | Event | Data | Meaning |
 |-------|------|---------|
@@ -2627,7 +2638,7 @@ A project is a lightweight named working scope backed by a workspace directory (
 
 These routes are registered only when the server has a project store, which a normal boot provides.
 
-A project record has `id`, `title`, `slug`, `description`, `status` (`active`, `completed`, or `archived`), `created_at`, and `updated_at`. Single-project responses wrap it as `{"project": {...}}`; the list returns `{"projects": [...], "count": n}`, and delete returns its own confirmation.
+A project record has `id`, `title`, `slug`, `description`, `status` (`active`, `completed`, or `archived`), `directory` (its path inside the workspace), `created_at`, and `updated_at`. Single-project responses wrap it as `{"project": {...}}`; the list returns `{"projects": [...], "count": n}`, and delete returns its own confirmation.
 
 #### `GET /api/v1/projects`
 
@@ -2934,9 +2945,9 @@ event: done
 data: {"status":"completed"}
 ```
 
-Agent events are `agent_start` `{}`, `iteration` `{number}`, `reasoning` `{content}`, `text_delta` `{content}`, `tool_call` `{id, tool, arguments}`, `tool_result` `{content, success}` (content cut to 2,000 characters), `done` `{content}`, `error` `{message}`, `cancelled` `{message: "Task cancelled"}`, `child_start`, and `child_end`. The task manager adds lifecycle events such as `completed`, `failed`, `cancel_requested`, and `budget_exhausted`.
+Agent events are `agent_start` `{}`, `iteration` `{number}`, `reasoning` `{content}`, `text_delta` `{content}`, `tool_call` `{id, tool, arguments}`, `tool_result` `{content, success}` (content cut to 2,000 characters), `agent_done` `{content}`, `error` `{message}`, `cancelled` `{message: "Task cancelled"}`, `child_start`, and `child_end`. The task manager adds lifecycle events such as `completed`, `failed`, `cancel_requested`, and `budget_exhausted`.
 
-The agent's own `done {content}` frame arrives before the stream's terminal `done {status}` frame, so check for `status` to detect the end. If the server fails to read events, it sends a terminal `error` frame (`{"error": "The task event stream failed", "code": "internal_error"}`) and closes.
+`done` `{status}` is always the single terminal frame; the agent's own final text arrives earlier as `agent_done`. If the server fails to read events, it sends a terminal `error` frame (`{"error": "The task event stream failed", "code": "internal_error"}`) and closes.
 
 **Response `404`**
 
@@ -2987,7 +2998,7 @@ An empty `content` returns `400 missing_field`; more than 1 MiB returns `413 pay
 
 #### `POST /api/v1/tasks/{id}/cancel`
 
-Cancel a running or pending task. Pending tasks are cancelled immediately. For a running task the server sends `SIGTERM` to the process group it recorded at spawn, which is the short-lived `setsid` wrapper, so the worker may keep running; `cancelling` means the signal was sent, not that the task stopped. Poll `GET /tasks/{id}` for the terminal `status` rather than matching cancellation text.
+Cancel a running or pending task. Pending tasks are cancelled immediately. For a running task the server sends `SIGTERM` to the worker's process group; `cancelling` means the signal was sent, not that the task has stopped yet. Poll `GET /tasks/{id}` for the terminal `status` rather than matching cancellation text.
 
 **Response `200`**
 
@@ -3923,10 +3934,10 @@ refetch this snapshot on each nudge.
   "current_iteration": 1,
   "current_stage": 1,
   "budget": {
-    "tokens_used": 0,
+    "tokens_used": 18240,
     "iterations_used": 1,
     "max_iterations": 4,
-    "elapsed_ms": 0
+    "elapsed_ms": 95210
   },
   "stages": [
     {
@@ -3945,7 +3956,7 @@ refetch this snapshot on each nudge.
 }
 ```
 
-Statuses use the CAP vocabulary. A loop in `needs_rework` reads `blocked`. Stage `completed` reads `done`, `failed` reads `blocked`, and `needs_rework` reads `needs_context`. `budget.tokens_used` and `budget.elapsed_ms` are currently always `0`; `iterations_used` equals `current_iteration`.
+Statuses use the CAP vocabulary. A loop in `needs_rework` reads `blocked`. Stage `completed` reads `done`, `failed` reads `blocked`, and `needs_rework` reads `needs_context`. `budget.tokens_used` sums the tokens of the loop's stage task turns, `budget.elapsed_ms` runs from start to completion (or to now while running), and `iterations_used` equals `current_iteration`.
 
 **Response `404`** — loop not found.
 
@@ -4242,7 +4253,7 @@ List audit entries across all sessions, filtered and paginated. Entries are orde
 {
   "entries": [
     {
-      "id": 128,
+      "id": "128",
       "session_id": "sess_123",
       "turn_id": "turn_456",
       "tool_name": "shell",
@@ -4819,7 +4830,7 @@ Only `POST`, `PUT`, and `PATCH` requests are checked. Prompt-bearing fields such
 
 ### Content-Type Enforcement
 
-`POST`, `PUT`, and `PATCH` requests with a body must send a `Content-Type` containing `json` or `multipart/form-data`. Other content types receive `415 Unsupported Media Type`. Requests with an empty body pass. This check runs before every handler, so a raw-binary file upload with a non-JSON `Content-Type` (such as `text/markdown`) is currently rejected here; use multipart for uploads.
+`POST`, `PUT`, and `PATCH` requests with a body must send a `Content-Type` containing `json` or `multipart/form-data`. Other content types receive `415 Unsupported Media Type`. Requests with an empty body pass. `POST /api/v1/sessions/{id}/files` is exempt so it can take a raw binary body.
 
 ```json
 {
@@ -4832,7 +4843,7 @@ Only `POST`, `PUT`, and `PATCH` requests are checked. Prompt-bearing fields such
 
 These creator routes honour an `Idempotency-Key` header: `POST /sessions`, `POST /sessions/{id}/members`, `POST /sessions/{id}/files`, `POST /sessions/{id}/artifacts`, `POST /personas`, `POST /tasks`, `POST /schedules`, and `POST /loops`. The first request runs and its buffered response is stored; a later request with the same key replays that stored response without running the handler again. Streaming responses are never stored. Other routes, including `POST /sessions/{id}/messages`, ignore the header.
 
-The key is matched by route template and caller only, not by the concrete path or the request body. Reusing a key for a different session or a different body replays the first response, so generate a fresh key for every distinct request.
+A replay also requires the same concrete path and body (multipart bodies compare their fields and file contents). Reusing a key for a different session or a different body returns `409 conflict` without running the handler.
 
 ## CORS
 
@@ -4842,7 +4853,7 @@ With an API key, the server includes CORS headers on all responses and by defaul
 coqui --api-only --cors-origin "http://localhost:3000,https://myapp.com"
 ```
 
-Preflight `OPTIONS` requests are handled automatically with a `204` response.
+Preflight `OPTIONS` requests are handled automatically with a `204` response. Browser requests may send the headers `Content-Type`, `Authorization`, and `Accept`. Other headers, including `Idempotency-Key`, `If-Match`, and `Last-Event-ID`, are not in the allowed list, so cross-origin browser code cannot use them.
 
 ## Safety
 
@@ -4907,8 +4918,8 @@ The `/mcp` REPL command itself comes from the optional `coquibot/coqui-toolkit-m
 | `/loops pause ‹id›` | `POST /api/v1/loops/{id}/pause` | Pauses a running loop |
 | `/loops resume ‹id›` | `POST /api/v1/loops/{id}/resume` | Resumes a paused loop |
 | `/loops stop ‹id›` | `POST /api/v1/loops/{id}/stop` | Cancels a running or paused loop |
-| `/loops skip-stage ‹id›` | `POST /api/v1/loops/{id}/skip-stage` | Skips the current blocked stage and reopens the loop |
-| `/loops retry ‹id› ‹iterationId›` | `POST /api/v1/loops/{id}/iterations/{iterationId}/retry` | Retries the latest failed iteration |
+| loop skip-stage (API only) | `POST /api/v1/loops/{id}/skip-stage` | Skips the current blocked stage and reopens the loop |
+| loop retry (API only) | `POST /api/v1/loops/{id}/iterations/{iterationId}/retry` | Retries the latest failed iteration |
 | `/schedules` | `GET /api/v1/schedules` | Lists schedules |
 | `/schedules status ‹id›` | `GET /api/v1/schedules/{id}` | Shows schedule details |
 | `/schedules enable ‹id›` | `POST /api/v1/schedules/{id}/enable` | Enables a mutable schedule |
@@ -4939,7 +4950,7 @@ Mutating REPL workflows such as `/config edit`, `/roles update`, and most schedu
 | `GET` | `/api/v1/sessions/{id}/messages` | Yes | List messages |
 | `POST` | `/api/v1/sessions/{id}/messages` | Yes | Send prompt (`SSE` by default, `?stream=false` for blocking) |
 | `DELETE` | `/api/v1/sessions/{id}/messages/{messageId}` | Yes | Delete a message |
-| `POST` | `/api/v1/sessions/{id}/files` | Yes | Upload a content blob (multipart) |
+| `POST` | `/api/v1/sessions/{id}/files` | Yes | Upload a content blob (multipart or raw binary) |
 | `GET` | `/api/v1/sessions/{id}/files/{fileId}` | Yes | Download a blob by `content_ref` (Range-aware) |
 | `GET` | `/api/v1/sessions/{id}/turns` | Yes | List turns |
 | `GET` | `/api/v1/sessions/{id}/turns/{turnId}` | Yes | Get turn with messages |
