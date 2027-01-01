@@ -11,16 +11,16 @@ Coqui uses an `openclaw.json` file as its single source of configuration. This f
 
 Coqui resolves the config file in this order:
 
-1. **`--config` CLI flag** — explicit path to a config file
-2. **`./openclaw.json`** — in the current working directory
-3. **Bundled default** — the `openclaw.json` shipped with Coqui
-4. **Setup wizard** — if no config exists in interactive mode, the wizard runs automatically
+1. **`--config` CLI flag** — explicit path to a config file. Coqui stops with an error if the file does not exist.
+2. **Workspace config** — `openclaw.json` in the workspace (`~/.coqui/.workspace/openclaw.json` by default). This is the file Coqui reads and writes from then on.
+3. **Project config** — if the workspace has none yet, an `openclaw.json` in the working directory is copied into the workspace. Later edits to the original file have no effect.
+4. **Built-in defaults** — if no config exists at all, Coqui uses minimal defaults in memory. In interactive mode, the setup wizard runs automatically.
 
 ```bash
 # Use a specific config file
 coqui --config /path/to/openclaw.json
 
-# Default: looks for ./openclaw.json in the working directory
+# Default: uses openclaw.json in the workspace
 coqui
 
 # Run the setup wizard directly — no REPL, no session
@@ -118,7 +118,7 @@ The simplest valid config only needs a primary model:
                 "conversationHistoryInSystemPrompt": false,
                 "autoSummarizeMode": "token",
                 "autoSummarizeThreshold": 64,
-                "autoSummarizeTurnThreshold": 20,
+                "autoSummarizeTurnThreshold": 32,
                 "autoSummarizeKeepRecent": 15,
                 "keepRecentTurns": 24,
                 "budgetSafetyMarginPercent": 20,
@@ -170,7 +170,7 @@ The simplest valid config only needs a primary model:
     "api": {
         "key": "your-api-key",
         "tasks": {
-            "maxConcurrent": 6
+            "maxConcurrent": 32
         }
     }
 }
@@ -405,8 +405,8 @@ Two safety switches for the `exec` shell tool. Both default to `true`, and both 
 
 | Key | Type | Default | Description |
 | --- | ---- | ------- | ----------- |
-| `sandboxWrites` | bool | `true` | Reject shell commands whose write targets (redirections such as `›` and `››`, and the destinations of `cp`, `mv` and similar) resolve outside the workspace and the configured `mounts`. The agent is told about the sandbox in its tool description. |
-| `scrubEnvironment` | bool | `true` | Run shell subprocesses with a sanitized environment. Variables whose names contain `KEY`, `TOKEN`, `SECRET`, `PASSWORD`, `CREDENTIAL` or `AUTH` are removed, so API keys loaded into Coqui do not leak into commands the agent runs. Common safe variables (`PATH`, `HOME`, locale, terminal, `GIT_*`, `COMPOSER_*`, `NODE_*`, `NPM_*`, `SSH_AUTH_SOCK`, `DOCKER_*` and similar) are always kept, and the safe list wins: a safe-prefixed variable is kept even when its name contains `TOKEN` or `AUTH`, so secrets such as `NPM_TOKEN`, `COMPOSER_AUTH`, `DOCKER_AUTH_CONFIG` or a `GIT_*` token still reach shell commands. |
+| `sandboxWrites` | bool | `true` | Reject shell commands whose write targets (redirections such as `›` and `››`, the destinations of `cp`, `mv` and similar, and the files of `sed -i`) resolve outside the workspace and the configured `mounts`. Targets are resolved against the directory each command runs in, so `cd` is followed; a `cd` the check cannot resolve (a variable, `cd -`) makes later relative writes fail. Inline code (`sh -c`, `python -c`, `perl -e`, `node -e`, `eval`) is refused outright unless `--unsafe`. This is a check on the command text, not an isolation boundary. Writes to Coqui's control files (`vendor/`, `mcp.json`, `roles/*.md`, and the secret files) are refused even when this is `false`. |
+| `scrubEnvironment` | bool | `true` | Run shell subprocesses with a sanitized environment. Variables whose names contain `KEY`, `TOKEN`, `SECRET`, `PASSWORD`, `CREDENTIAL` or `AUTH` are removed, so API keys loaded into Coqui do not leak into commands the agent runs. The match applies whatever the prefix, so `NPM_TOKEN`, `COMPOSER_AUTH`, `DOCKER_AUTH_CONFIG` and `SSH_AUTH_SOCK` (SSH agent forwarding) are removed too. `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL` and `GIT_AUTHOR_DATE` are kept. Everything else passes through. |
 
 ```json
 {
@@ -561,7 +561,7 @@ Configure automatic conversation summarization behavior.
     "context": {
         "autoSummarizeMode": "token",
         "autoSummarizeThreshold": 64,
-        "autoSummarizeKeepRecent": 32,
+        "autoSummarizeKeepRecent": 20,
         "keepRecentTurns": 24
     }
 }
@@ -736,11 +736,13 @@ Settings for the launcher-managed HTTP API server (`coqui` or `coqui --api-only`
 | Key | Type | Default | Description |
 | --- | ---- | ------- | ----------- |
 | `api.key` | string | — | API authentication key (required for network-bound hosts) |
-| `api.tasks.maxConcurrent` | int | `6` | Maximum concurrent background tasks |
+| `api.tasks.maxConcurrent` | int | `32` | Maximum concurrent background tasks |
+| `api.rateLimit.maxRequests` | int | `30` | Requests allowed per client IP in each window |
+| `api.rateLimit.windowSeconds` | int | `60` | Length of the rate-limit window in seconds |
 
 ## Environment Variable Overrides
 
-Several settings can be overridden via environment variables. These take precedence over `openclaw.json` values for their respective concerns:
+Several settings can be overridden via environment variables. Most take precedence over the matching `openclaw.json` value; exceptions are noted:
 
 | Variable | Purpose |
 | -------- | ------- |
@@ -756,6 +758,12 @@ Several settings can be overridden via environment variables. These take precede
 | `COQUI_AUTO_UPDATE` | Auto-apply updates on startup (`true`/`false`, default: `false`) |
 | `COQUI_AUTO_APPROVE` | Auto-approve tool executions (`true`/`false`, env equivalent of `--auto-approve`) |
 | `COQUI_UNSAFE` | Disable script sanitization (`true`/`false`, env equivalent of `--unsafe`) |
+| `COQUI_WORKSPACE` | Workspace directory (env equivalent of `--workspace`) |
+| `COQUI_API_KEY` | API authentication key |
+| `COQUI_API_HOST` | API bind address when `--host` is not passed |
+| `COQUI_UTILITY_MODEL` | Utility model, used when `agents.defaults.model.utility` is not set |
+| `COQUI_VERBOSE` | Detailed launcher logging (`1`, env equivalent of `--verbose`) |
+| `COMPOSER_BIN` | Path to the Composer binary used for updates |
 
 API keys set via environment variables are checked fresh on every agent turn, so you can update them at runtime without restarting.
 
@@ -791,7 +799,7 @@ Coqui adds the following keys under `agents.defaults` that are specific to Coqui
 | `agents.defaults.toolProfile` | `lean` | Tool profile preset |
 | `agents.defaults.coreToolkits` | profile preset | Toolkits always loaded eagerly |
 | `agents.defaults.mounts` | `[]` | External directory mounts |
-| `agents.defaults.maxIterations` | `256` | Agent iteration budget |
+| `agents.defaults.maxIterations` | `256` | Agent iteration budget. The `config` tool lets the agent lower it, never raise it |
 | `agents.defaults.backgroundTaskMaxIterations` | `512` | Per-task background iteration cap |
 | `agents.defaults.emptyResponse.handling` | `nudge_then_fallback` | Policy for empty model turns |
 | `agents.defaults.emptyResponse.maxRetries` | `2` | Corrective retries for empty turns |
