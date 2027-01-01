@@ -10,7 +10,7 @@
  *   - README.md for landing pages
  *
  * Environment:
- *   COQUI_REPO_ROOT    core git checkout (default ../../Core/coqui)
+ *   COQUI_REPO_ROOT    core git checkout (default ../coqui)
  *   COQUI_REF          git ref to publish (default origin/main). Run
  *                      `git -C <core> fetch` first. COQUI_REF=WORKTREE reads the
  *                      working tree instead; never commit content/ made that way.
@@ -47,7 +47,7 @@ import { anchorsFor } from './markdown.mjs'
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const projectRoot = path.resolve(__dirname, '..')
 const contentDir = path.resolve(process.env.COQUI_CONTENT_DIR || path.join(projectRoot, 'content'))
-const defaultCoquiRepo = path.resolve(projectRoot, '..', '..', 'Core', 'coqui')
+const defaultCoquiRepo = path.resolve(projectRoot, '..', 'coqui')
 const coquiRepo = path.resolve(process.env.COQUI_REPO_ROOT || defaultCoquiRepo)
 const coquiRef = process.env.COQUI_REF || 'origin/main'
 const coquiRepoUrl = (process.env.COQUI_REPO_URL || 'https://github.com/carmelosantana/coqui').replace(/\/$/, '')

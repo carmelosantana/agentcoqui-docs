@@ -13,7 +13,7 @@ To change what a page says, edit the doc in core, not the `.mdx` file here.
 ## Regenerating content
 
 ```bash
-git -C ../../Core/coqui fetch
+git -C ../coqui fetch
 pnpm sync-docs          # reads core at origin/main
 pnpm check-content      # fails on broken internal links
 git add content && git commit
@@ -23,7 +23,7 @@ The generator reads core from a git ref, not the working tree, so a core checkou
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `COQUI_REPO_ROOT` | `../../Core/coqui` | Core git checkout |
+| `COQUI_REPO_ROOT` | `../coqui` | Core git checkout |
 | `COQUI_REF` | `origin/main` | Ref to publish. `WORKTREE` reads the working tree (never commit that output). |
 | `COQUI_CONTENT_DIR` | `./content` | Output directory |
 
@@ -33,7 +33,9 @@ The generator deletes anything in `content/` it did not produce, so a page whose
 
 ## Deploying
 
-Vercel builds from `main` and deploys the committed `content/`; the sync is skipped on Vercel (`VERCEL=1`). Publishing a core docs change therefore means: regenerate, commit `content/`, push.
+A push to `main` builds the `Dockerfile` on our Dokploy server: Next.js writes plain files, nginx serves them. The build uses the committed `content/` and does not read core. Publishing a core docs change therefore means: regenerate, commit `content/`, push.
+
+After a deploy, `node deploy/check.mjs` opens every page of the live site and checks search, the share picture and the 404 page. Give it an address to check another copy: `node deploy/check.mjs http://localhost:8080`.
 
 ## Checks
 
